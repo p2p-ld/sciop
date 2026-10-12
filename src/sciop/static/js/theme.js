@@ -16,7 +16,6 @@ function darkmode(){
       btn.ariaLabel = "Toggle the theme to dark mode"
       btn.classList.add("light")
     }
-    localStorage.setItem("theme", theme);
   }
 
   if (storedTheme === null) {
@@ -29,11 +28,9 @@ function darkmode(){
   btn.checked = currentTheme === "light";
 
   btn.addEventListener("click", function (e) {
-    if (btn.ariaPressed === "true") {
-      setTheme("dark");
-    } else {
-      setTheme("light");
-    }
+    const newTheme = (btn.ariaPressed === "true") ? "dark" : "light";
+    setTheme(newTheme);
+    localStorage.setItem("theme", theme);
   });
 }
 
