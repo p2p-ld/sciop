@@ -44,6 +44,11 @@ class FileInTorrent(SortMixin, table=True):
 
     file_in_torrent_id: IDField = Field(None, primary_key=True)
     path: EscapedStr = Field(description="Path of file within torrent", max_length=1024)
+    extension: EscapedStr = Field(
+        description="File extension (the thing is after the last `.`, not very smart about it)",
+        max_length=128,
+        index=True,
+    )
     size: int = Field(description="Size in bytes")
 
     torrent_id: Optional[int] = Field(
