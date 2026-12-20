@@ -8,7 +8,7 @@ from sqlmodel.sql.expression import Select
 from sciop import crud
 from sciop.api.deps import SessionDep
 from sciop.config import get_config
-from sciop.models import Dataset, TorrentFeed, Upload, TorrentFile, FileInTorrent
+from sciop.models import Dataset, FileInTorrent, TorrentFeed, TorrentFile, Upload
 from sciop.models.rss import RSSCacheWrapper
 from sciop.types import Scarcity, Threat
 from sciop.vendor.fastapi_rss.rss_response import RSSResponse
@@ -262,6 +262,7 @@ async def threat_feed(threat: str, session: SessionDep) -> RSSResponse:
     )
     return RSSResponse(feed)
 
+
 @rss_router.get("/extension/{extension}.rss")
 @rss_cache.wrap
 async def extension_feed(extension: str, session: SessionDep) -> RSSResponse:
@@ -282,7 +283,7 @@ async def extension_feed(extension: str, session: SessionDep) -> RSSResponse:
     uploads = session.exec(stmt).all()
     feed = TorrentFeed.from_uploads(
         title=f"Contains file with extension: {extension}",
-        description=f"A feed of public data torrents which contain a file with extension {extension}",
+        description=f"A feed of torrents which contain a file with extension {extension}",
         link=urljoin(f"{get_config().server.base_url}", f"/extension/{extension}.rss"),
         uploads=uploads,
     )
