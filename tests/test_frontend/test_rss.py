@@ -168,6 +168,27 @@ def test_lt_feed(size, client, size_feed_uploads, session):
     assert sorted(names) == sorted(["smaller.torrent", "equal.torrent"])
 
 
+def test_extension_feed(client, upload, torrentfile, dataset, session):
+    """
+    Extension feeds include torrents with a file that has the extension, and not others
+    """
+    ds = dataset()
+    matching: TorrentFile = torrentfile(file_name="matching.torrent")
+    matching.files[0].extension = "csv"
+    session.add(matching)
+    session.commit()
+    upload(dataset_=ds, torrentfile_=matching)
+    upload(dataset_=ds, torrentfile_=torrentfile(file_name="other.torrent"))
+
+    feed = client.get("/rss/extension/csv.rss")
+    assert feed.status_code == 200
+
+    tree = etree.fromstring(feed.text.encode("utf-8"))
+    items = tree.findall(".//item")
+    assert len(items) == 1
+    assert items[0].find("title").text == "matching.torrent"
+
+
 def test_cache_hit(client, size_feed_uploads, rss_cache, capsys, upload, dataset):
     """
     When we hit an RSS feed twice, we should return a cached copy
