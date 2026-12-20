@@ -6,7 +6,7 @@ from urllib.parse import ParseResult, quote, urlparse, urlunparse
 
 import humanize
 from pydantic import ModelWrapValidatorHandler, field_validator, model_validator
-from sqlalchemy import ColumnElement, Connection, SQLColumnExpression, event
+from sqlalchemy import ColumnElement, Connection, Index, SQLColumnExpression, event
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm.attributes import OP_BULK_REPLACE, AttributeEventToken
 from sqlalchemy.orm.mapper import Mapper
@@ -41,13 +41,16 @@ class FileInTorrent(SortMixin, table=True):
     __sortable__ = (SortableCol(name="path"), SortableCol(name="size"))
 
     __tablename__ = "files_in_torrent"
+    __table_args__ = (
+        # finds the torrents with a given extension from the index alone, for extension feeds
+        Index("ix_files_in_torrent_extension_torrent_id", "extension", "torrent_id"),
+    )
 
     file_in_torrent_id: IDField = Field(None, primary_key=True)
     path: EscapedStr = Field(description="Path of file within torrent", max_length=1024)
     extension: EscapedStr = Field(
         description="File extension (the thing is after the last `.`, not very smart about it)",
         max_length=128,
-        index=True,
     )
     size: int = Field(description="Size in bytes")
 
