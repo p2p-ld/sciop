@@ -227,6 +227,7 @@ async def scarcity_feed(scarcity: str, session: SessionDep) -> RSSResponse:
         raise HTTPException(404, detail=f"Scarcity {scarcity} does not exist")
     stmt = (
         select(Upload)
+        .join(Dataset)
         .filter(Upload.is_visible == True, Dataset.scarcity == scarcity)
         .order_by(Upload.created_at.desc())
         .limit(MAX_FEED_ITEMS)
