@@ -758,11 +758,7 @@ def _update_scrape_results(results: Sequence[ScrapeResult]) -> None:
     from sciop.db import get_session
     from sciop.models import TorrentFile, TorrentTrackerLink, Tracker
 
-    if len(results) == 0:
-        return
-
     # unpack scrape results into flat value dicts for inserting
-
     scrape_time = datetime.now(UTC)
     to_update = [
         {
@@ -776,6 +772,11 @@ def _update_scrape_results(results: Sequence[ScrapeResult]) -> None:
         for tracker in results
         for torrent in tracker.responses.values()
     ]
+
+    if len(to_update) == 0:
+        # empty results fail sql compilation below,
+        # as the params like `b_announce_url` can't be bound
+        return
 
     update_select_stmt = update(TorrentTrackerLink).where(
         TorrentTrackerLink.tracker_id
@@ -809,6 +810,12 @@ def _handle_tracker_error(results: Sequence[ScrapeResult], logger: Logger) -> No
         for e in tracker.errors:
             if e.announce_url and e.infohash is None:
                 tracker_errors[e.announce_url].append(e)
+
+    if len(tracker_errors) == 0:
+        # empty results fail sql compilation below,
+        # as the params like `b_announce_url` can't be bound
+        return
+
     with get_session() as session:
         err_rows = session.exec(
             select(Tracker.announce_url, Tracker.n_errors).where(
