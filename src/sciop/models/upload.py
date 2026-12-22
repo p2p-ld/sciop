@@ -222,6 +222,14 @@ class Upload(
         FilterableCol(
             name="threat", filter_type=FilterType.checkboxes, join="dataset", model=Dataset
         ),
+        FilterableCol(
+            name="extensions",
+            col_name="files",
+            model=TorrentFile,
+            join="torrent",
+            collection_key="extension",
+            filter_type=FilterType.tokens,
+        ),
     )
 
     created_at: Optional[UTCDateTime] = Field(default_factory=lambda: datetime.now(UTC), index=True)
