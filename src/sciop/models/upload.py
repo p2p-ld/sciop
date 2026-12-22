@@ -177,7 +177,14 @@ class UploadBase(ModerableMixin, FrontendMixin):
 
 
 class Upload(
-    UploadBase, TableMixin, SearchableMixin, EditableMixin, SortMixin, BulkURLsMixin, FilterMixin, table=True
+    UploadBase,
+    TableMixin,
+    SearchableMixin,
+    EditableMixin,
+    SortMixin,
+    BulkURLsMixin,
+    FilterMixin,
+    table=True,
 ):
     __tablename__ = "uploads"
     __searchable__ = {

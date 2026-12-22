@@ -19,8 +19,8 @@ from sqlalchemy import Select
 from starlette.datastructures import QueryParams
 
 if TYPE_CHECKING:
-    from sciop.models.mixins.sort import SortMixin
     from sciop.models.mixins.filter import FilterQueryModel
+    from sciop.models.mixins.sort import SortMixin
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -144,7 +144,7 @@ class SearchParams(Params):
         return query
 
     @classmethod
-    def from_query_params(cls, query_params: QueryParams) -> "SearchParams":
+    def from_query_params(cls, query_params: QueryParams) -> SearchParams:
         """
         Parse query params, replacing or updating any query params from e.g. the current url
         """

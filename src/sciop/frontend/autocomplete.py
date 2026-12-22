@@ -1,10 +1,10 @@
 from fastapi import APIRouter
-from sqlmodel import select
 from sqlalchemy import func
+from sqlmodel import select
 
 from sciop.api.deps import SessionDep
 from sciop.frontend.templates import jinja
-from sciop.models import Dataset, Tag, FileInTorrent
+from sciop.models import Dataset, FileInTorrent, Tag
 
 autocomplete_router = APIRouter(prefix="/autocomplete", include_in_schema=False)
 
@@ -37,12 +37,11 @@ async def tags(tags: str, session: SessionDep) -> list[str]:
 
 @autocomplete_router.get("/extensions")
 @jinja.hx("partials/autocomplete-options.html")
-async def extensions(extension: str, session: SessionDep) -> list[str]:
+async def extensions(extensions: str, session: SessionDep) -> list[str]:
     """Unique extensions for files within torrents"""
     stmt = (
-        select(FileInTorrent.extension)
-        .distinct()
+        select(FileInTorrent.extension).distinct()
         # glob prefix search uses the extension index and way cheaper than `LIKE`
-        .where(func.glob(f"{extension}*", FileInTorrent.extension))
+        .where(func.glob(f"{extensions}*", FileInTorrent.extension))
     )
     return session.exec(stmt).all()
