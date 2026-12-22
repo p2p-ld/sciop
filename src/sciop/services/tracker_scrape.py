@@ -620,7 +620,7 @@ async def resolve_host(url: str) -> tuple[str, int]:
         raise DNSException(msg) from e
 
 
-async def scrape_torrent_stats() -> None:
+async def scrape_torrent_stats() -> tuple[ScrapeResult]:
     """
     Main job for periodic scraping torrent stats.
 
@@ -642,7 +642,7 @@ async def scrape_torrent_stats() -> None:
     )
 
     logger.debug("Updating scrape results in db")
-    _update_scrape_results(results, logger=logger)
+    _update_scrape_results(results)
     _handle_tracker_error(results, logger=logger)
 
     total = sum([len(r.responses) for r in results])
@@ -654,6 +654,7 @@ async def scrape_torrent_stats() -> None:
         errors,
     )
     logger.debug("Scrape results: %s", results)
+    return results
 
 
 def gather_scrapable_torrents() -> dict[str, list[str]]:
@@ -753,7 +754,7 @@ async def scrape_http_tracker(url: str, infohashes: list[str]) -> ScrapeResult:
     return results
 
 
-def _update_scrape_results(results: Sequence[ScrapeResult], logger: Logger) -> None:
+def _update_scrape_results(results: Sequence[ScrapeResult]) -> None:
     from sciop.db import get_session
     from sciop.models import TorrentFile, TorrentTrackerLink, Tracker
 
