@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import re
 from collections.abc import Sequence
 from math import ceil
@@ -17,6 +19,7 @@ from sqlalchemy import Select
 from starlette.datastructures import QueryParams
 
 if TYPE_CHECKING:
+    from sciop.models.mixins.filter import FilterQueryModel
     from sciop.models.mixins.sort import SortMixin
 
 T = TypeVar("T", bound=BaseModel)
@@ -83,7 +86,7 @@ SortStrType = Annotated[
 
 
 class SearchParams(Params):
-    """Model for query parameters in a searchable"""
+    """Model for query parameters in a searchable/filterable item"""
 
     # model_config = ConfigDict(extra="allow")
 
@@ -123,13 +126,17 @@ class SearchParams(Params):
         """
         return [v for v in value if v and not isinstance(v, RemoveSort)]
 
-    def should_redirect(self) -> bool:
+    def should_redirect(self, filter: FilterQueryModel | None = None) -> bool:
         """Whether we have query parameters that should be included in HX-Replace-Url"""
         params = self.model_dump(exclude_none=True, exclude_defaults=True, exclude={"size"})
+        if filter is not None:
+            params |= filter.model_dump(exclude_none=True, exclude_defaults=True)
         return any([bool(v) for v in params.values()])
 
-    def to_query_str(self) -> str:
+    def to_query_str(self, filter: FilterQueryModel | None = None) -> str:
         value = self.model_dump(exclude_none=True, exclude_unset=True, exclude_defaults=True)
+        if filter is not None:
+            value |= filter.model_dump(exclude_none=True, exclude_unset=True, exclude_defaults=True)
         if "sort" in value and value["sort"]:
             value["sort"] = ",".join([v for v in value["sort"] if not v.startswith("*")])
         parts = ["=".join([quote_plus(k), quote_plus(str(v))]) for k, v in value.items() if v]
@@ -137,7 +144,7 @@ class SearchParams(Params):
         return query
 
     @classmethod
-    def from_query_params(cls, query_params: QueryParams) -> "SearchParams":
+    def from_query_params(cls, query_params: QueryParams) -> SearchParams:
         """
         Parse query params, replacing or updating any query params from e.g. the current url
         """
@@ -148,11 +155,15 @@ class SearchParams(Params):
             del params["query"]
         return cls(**params)
 
-    def apply_sort(self, stmt: Select, model: type["SortMixin"]) -> Select:
-        """
-        Sort a statement by the columns in the sort params,
-        as resolved by :meth:`.SortMixin.sort_column` on the model being sorted
-        """
+    def apply(
+        self, stmt: Select, model: type[SortMixin], filter: FilterQueryModel | None = None
+    ) -> Select:
+        if filter is not None:
+            stmt = filter.apply_filter(stmt)
+        stmt = self.apply_sort(stmt, model)
+        return stmt
+
+    def apply_sort(self, stmt: Select, model: type[SortMixin]) -> Select:
         if not self.sort:
             return stmt
 

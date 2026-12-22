@@ -26,7 +26,11 @@ async def uploads(request: Request, search: SearchQuery):
 @uploads_router.get("/search")
 @jinja.hx("partials/uploads.html")
 async def uploads_search(
-    search: SearchQuery, session: SessionDep, current_account: CurrentAccount, response: Response
+    search: SearchQuery,
+    filter: Upload.filter_query_model(),
+    session: SessionDep,
+    current_account: CurrentAccount,
+    response: Response,
 ) -> SearchPage[UploadRead]:
     if not search.query or len(search.query) < 3:
         stmt = (
@@ -42,9 +46,9 @@ async def uploads_search(
             .where(Upload.visible_to(current_account) == True)
         )
 
-    stmt = search.apply_sort(stmt, model=Upload)
-    if search.should_redirect():
-        response.headers["HX-Replace-Url"] = f"{search.to_query_str()}"
+    stmt = search.apply(stmt, model=Upload, filter=filter)
+    if search.should_redirect(filter):
+        response.headers["HX-Replace-Url"] = f"{search.to_query_str(filter)}"
     else:
         response.headers["HX-Replace-Url"] = "/uploads/"
 

@@ -26,6 +26,8 @@ from sciop.models.base import SQLModel
 from sciop.models.dataset import UploadDatasetPartLink
 from sciop.models.mixins import (
     EditableMixin,
+    FilterableCol,
+    FilterMixin,
     FrontendMixin,
     ModerableMixin,
     SearchableMixin,
@@ -39,6 +41,7 @@ from sciop.models.urls import BulkURLsMixin, UploadURLLink
 from sciop.services.markdown import render_db_fields_to_html
 from sciop.types import (
     FileName,
+    FilterType,
     HTTPStatusCode,
     IDField,
     InputType,
@@ -46,6 +49,7 @@ from sciop.types import (
     Scoped,
     Scopes,
     SlugStr,
+    StringDisplayType,
     UsernameStr,
     UTCDateTime,
 )
@@ -173,7 +177,14 @@ class UploadBase(ModerableMixin, FrontendMixin):
 
 
 class Upload(
-    UploadBase, TableMixin, SearchableMixin, EditableMixin, SortMixin, BulkURLsMixin, table=True
+    UploadBase,
+    TableMixin,
+    SearchableMixin,
+    EditableMixin,
+    SortMixin,
+    BulkURLsMixin,
+    FilterMixin,
+    table=True,
 ):
     __tablename__ = "uploads"
     __searchable__ = {
@@ -200,6 +211,34 @@ class Upload(
             title="made",
         ),
     )
+    __filterable__: ClassVar[tuple[FilterableCol, ...]] = (
+        FilterableCol(name="seeders", filter_type=FilterType.range),
+        FilterableCol(
+            name="upload_size",
+            col_name="size",
+            filter_type=FilterType.range,
+            string_display=StringDisplayType.size,
+        ),
+        FilterableCol(
+            name="tags",
+            model=Dataset,
+            join="dataset",
+            collection_key="tag",
+            filter_type=FilterType.tokens,
+        ),
+        FilterableCol(
+            name="threat", filter_type=FilterType.checkboxes, join="dataset", model=Dataset
+        ),
+        FilterableCol(
+            name="extensions",
+            col_name="files",
+            model=TorrentFile,
+            join="torrent",
+            collection_key="extension",
+            filter_type=FilterType.tokens,
+        ),
+    )
+
     created_at: Optional[UTCDateTime] = Field(default_factory=lambda: datetime.now(UTC), index=True)
     upload_id: IDField = Field(default=None, primary_key=True)
     dataset_id: Optional[int] = Field(default=None, foreign_key="datasets.dataset_id", index=True)

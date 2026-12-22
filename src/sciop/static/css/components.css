@@ -671,3 +671,15 @@ progress::-moz-progress-bar {
     color: var(--color-light-background);
   }
 }
+
+.filter-container {
+  display: flex;
+  flex-direction: column;
+
+  .filter-item-container {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 1em;
+  }
+}
