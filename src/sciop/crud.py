@@ -308,7 +308,12 @@ def create_torrent(
     # These should already be validated and coerced by the `torrent_models.Torrent` class.
     # Don't sort here, since file order is meaningful in v1 torrents.
     file_rows = [
-        {"path": file.path, "size": file.size, "torrent_id": db_obj.torrent_file_id}
+        {
+            "path": file.path,
+            "size": file.size,
+            "torrent_id": db_obj.torrent_file_id,
+            "extension": file.path.split(".")[-1] if "." in file.path else "",
+        }
         for file in created_torrent.files
     ]
     session.exec(insert(FileInTorrent), params=file_rows)

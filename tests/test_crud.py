@@ -9,6 +9,7 @@ from sciop.models import (
     DatasetClaim,
     DatasetCreate,
     DatasetURLLink,
+    FileInTorrentCreate,
     Tag,
     TorrentFileCreate,
     Tracker,
@@ -215,6 +216,31 @@ def test_create_torrent_with_trackers(session, infohashes, uploader):
     assert b_tracker not in a.trackers
     assert b_tracker in b.trackers
     assert a_tracker not in b.trackers
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    (
+        ("hey.csv", "csv"),
+        ("hey.something.csv", "csv"),
+        ("subdir/again/hey.csv", "csv"),
+        ("withoutanextension", ""),
+    ),
+)
+def test_create_torrent_with_file_extensions(session, infohashes, uploader, path, expected):
+    """create torrent extracts the file extensions!!!"""
+    torrent = deepcopy(default_torrentfile())
+    files = [
+        FileInTorrentCreate(path=path, size=123),
+    ]
+    torrent["files"] = files
+    torrent.update(infohashes())
+
+    t = crud.create_torrent(
+        session=session, created_torrent=TorrentFileCreate(**torrent), account=uploader
+    )
+
+    assert all(file.extension == expected for file in t.files)
 
 
 def test_get_dataset_claims(session, account, dataset):

@@ -8,7 +8,7 @@ from sqlmodel.sql.expression import Select
 from sciop import crud
 from sciop.api.deps import SessionDep
 from sciop.config import get_config
-from sciop.models import Dataset, TorrentFeed, Upload
+from sciop.models import Dataset, FileInTorrent, TorrentFeed, TorrentFile, Upload
 from sciop.models.rss import RSSCacheWrapper
 from sciop.types import Scarcity, Threat
 from sciop.vendor.fastapi_rss.rss_response import RSSResponse
@@ -236,7 +236,7 @@ async def scarcity_feed(scarcity: str, session: SessionDep) -> RSSResponse:
     feed = TorrentFeed.from_uploads(
         title=f"Sciop scarcity: {scarcity}",
         description=f"A feed of public data torrents which have scarcity level {scarcity}",
-        link=urljoin(f"{get_config().server.base_url}", f"/source/{scarcity}.rss"),
+        link=urljoin(f"{get_config().server.base_url}", f"/scarcity/{scarcity}.rss"),
         uploads=uploads,
     )
     return RSSResponse(feed)
@@ -258,7 +258,34 @@ async def threat_feed(threat: str, session: SessionDep) -> RSSResponse:
     feed = TorrentFeed.from_uploads(
         title=f"Sciop threat: {threat}",
         description=f"A feed of public data torrents which have threat level {threat}",
-        link=urljoin(f"{get_config().server.base_url}", f"/source/{threat}.rss"),
+        link=urljoin(f"{get_config().server.base_url}", f"/threat/{threat}.rss"),
+        uploads=uploads,
+    )
+    return RSSResponse(feed)
+
+
+@rss_router.get("/extension/{extension}.rss")
+@rss_cache.wrap
+async def extension_feed(extension: str, session: SessionDep) -> RSSResponse:
+    """Torrents that contain files which have the given extension"""
+    stmt = (
+        select(Upload)
+        .where(
+            Upload.is_visible == True,
+            Upload.upload_id.in_(
+                select(TorrentFile.upload_id)
+                .join(FileInTorrent)
+                .where(FileInTorrent.extension == extension)
+            ),
+        )
+        .order_by(Upload.created_at.desc())
+        .limit(MAX_FEED_ITEMS)
+    )
+    uploads = session.exec(stmt).all()
+    feed = TorrentFeed.from_uploads(
+        title=f"Contains file with extension: {extension}",
+        description=f"A feed of torrents which contain a file with extension {extension}",
+        link=urljoin(f"{get_config().server.base_url}", f"/extension/{extension}.rss"),
         uploads=uploads,
     )
     return RSSResponse(feed)
