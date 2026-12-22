@@ -347,14 +347,14 @@ def random_upload(
 
     tmp_parent = Path("__tmp__")
     tmp_parent.mkdir(exist_ok=True)
-    torrent_file = name + str(fake.file_name(extension="bin"))
+    torrent_file = name + str(fake.file_name())
     if n_files == 1:
         path_root = tmp_parent
         paths = [torrent_file]
     else:
         path_root = tmp_parent / Path(torrent_file).stem
         path_root.mkdir(exist_ok=True)
-        paths = [f"{i}.bin" for i in range(n_files)]
+        paths = [f"{i}.{fake.file_extension()}" for i in range(n_files)]
 
     for path in paths:
         with open(path_root / path, "wb") as tfile:
