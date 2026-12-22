@@ -381,3 +381,14 @@ async def test_empty_responses_are_errors(httpx_mock: HTTPXMock, infohashes):
 
     assert len(res.errors) == 1
     assert res.errors[0].type == "no_response"
+
+
+async def test_empty_tracker_scrape_response_dont_crash(session):
+    """
+    Regression - https://codeberg.org/Safeguarding/sciop/pulls/512
+
+    empty tracker scrape results don't crash the tracker scrape service
+    with a failed query compilation.
+    """
+    results = await scrape_torrent_stats()
+    assert not results
