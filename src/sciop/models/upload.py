@@ -1,10 +1,11 @@
 import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, ClassVar, Optional, Self, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Optional, Self, cast
 from urllib.parse import urljoin
 
 import sqlalchemy as sqla
-from pydantic import field_validator
+from annotated_types import MaxLen
+from pydantic import field_validator, model_validator
 from sqlalchemy import ColumnElement, SQLColumnExpression, event
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm.attributes import AttributeEventToken
@@ -21,6 +22,7 @@ from sciop.models import (
     TorrentFileRead,
     TorrentTrackerLink,
 )
+from sciop.models.base import SQLModel
 from sciop.models.dataset import UploadDatasetPartLink
 from sciop.models.mixins import (
     EditableMixin,
@@ -35,12 +37,17 @@ from sciop.models.mixins import (
     TableReadMixin,
     all_optional,
 )
+from sciop.models.urls import BulkURLsMixin, UploadURLLink
 from sciop.services.markdown import render_db_fields_to_html
 from sciop.types import (
     FileName,
     FilterType,
+    HTTPStatusCode,
     IDField,
     InputType,
+    MaxLenURL,
+    Scoped,
+    Scopes,
     SlugStr,
     StringDisplayType,
     UsernameStr,
@@ -170,7 +177,7 @@ class UploadBase(ModerableMixin, FrontendMixin):
 
 
 class Upload(
-    UploadBase, TableMixin, SearchableMixin, EditableMixin, SortMixin, FilterMixin, table=True
+    UploadBase, TableMixin, SearchableMixin, EditableMixin, SortMixin, BulkURLsMixin, FilterMixin, table=True
 ):
     __tablename__ = "uploads"
     __searchable__ = {
@@ -228,6 +235,10 @@ class Upload(
     account: Account = Relationship(back_populates="submissions")
     torrent: Optional["TorrentFile"] = Relationship(
         back_populates="upload", sa_relationship_kwargs={"lazy": "selectin"}
+    )
+    # links to the urls rather than the urls themselves, so they include their statuses
+    urls: list[UploadURLLink] = Relationship(
+        back_populates="upload", sa_relationship_kwargs={"viewonly": True}
     )
 
     audit_log_target: list["AuditLog"] = Relationship(back_populates="target_upload")
@@ -409,7 +420,12 @@ event.listen(Upload, "before_insert", render_db_fields_to_html("description", "m
 
 
 class UploadRead(UploadBase, TableReadMixin):
-    """Version of dataset upload returned when reading"""
+    """
+    Version of dataset upload returned when reading.
+
+    Doesn't include the upload's urls, since there can be hundreds of thousands of them:
+    they are paginated separately, at ``/uploads/{infohash}/urls``.
+    """
 
     account: Optional[UsernameStr] = None
     dataset: Optional[SlugStr] = None
@@ -455,6 +471,17 @@ class UploadRead(UploadBase, TableReadMixin):
         return self.torrent.total_size
 
 
+class UploadURL(SQLModel):
+    """A url that an upload's data was retrieved from, and the HTTP status code it returned"""
+
+    url: MaxLenURL
+    status: Optional[HTTPStatusCode] = None
+
+    def __str__(self) -> str:
+        """As a line of the form input: ``url status``, or just the url without a status"""
+        return self.url if self.status is None else f"{self.url} {self.status}"
+
+
 class UploadCreate(UploadBase):
     """Dataset upload for creation, excludes the is_approved param"""
 
@@ -476,6 +503,18 @@ class UploadCreate(UploadBase):
         description="Parts of a dataset that this upload corresponds to",
         schema_extra={"json_schema_extra": {"input_type": InputType.none}},
     )
+    urls: Annotated[list[UploadURL], Scoped({Scopes.upload: (), None: (MaxLen(512),)})] = Field(
+        default_factory=list,
+        title="URL(s)",
+        description="""
+        URL(s) that the data in this upload was retrieved from. One URL per line,
+        optionally followed by a space and the HTTP status code the URL returned,
+        e.g. "https://example.com/data 200".
+        Accounts without upload permissions can add up to 512 URLs.
+        """,
+        schema_extra={"json_schema_extra": {"input_type": InputType.textarea}},
+        max_length=512_000,
+    )
 
     @classmethod
     def from_upload(cls, upload: Upload) -> Self:
@@ -485,8 +524,32 @@ class UploadCreate(UploadBase):
                 "infohash": upload.infohash,
                 "part_slugs": [p.part_slug for p in upload.dataset_parts],
                 "file_name": upload.file_name,
+                "urls": [{"url": link.url.url, "status": link.status} for link in upload.urls],
             },
         )
+
+    @field_validator("urls", mode="before")
+    def split_lines(cls, value: str | list[str | UploadURL] | None) -> list[str | UploadURL]:
+        """
+        Split lines of ``url status`` (where the status is optional) into dicts.
+
+        The url and status can be separated by any whitespace,
+        since urls can't contain whitespace.
+        ``None`` is the same as no urls.
+        """
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = value.splitlines()
+        urls = []
+        for item in value:
+            if isinstance(item, str):
+                parts = item.split(maxsplit=1)
+                if not parts:
+                    continue
+                item = {"url": parts[0], "status": parts[1].strip() if len(parts) > 1 else None}
+            urls.append(item)
+        return urls
 
 
 @all_optional
@@ -504,3 +567,14 @@ class UploadUpdate(UploadCreate):
         description="Torrent filename (must end in .torrent)",
         schema_extra={"json_schema_extra": {"input_type": InputType.input}},
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def null_urls_unset(cls, data: Any) -> Any:
+        """
+        ``"urls": null`` leaves the urls as they are, the same as not passing them,
+        since urls aren't included when reading an upload
+        """
+        if isinstance(data, dict) and "urls" in data and data["urls"] is None:
+            del data["urls"]
+        return data

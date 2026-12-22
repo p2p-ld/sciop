@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from playwright.async_api import Page, expect
 
@@ -11,6 +13,18 @@ def test_uploads_urls(use_hash, client, upload):
     hash = getattr(ul.torrent, use_hash)
     res = client.get(f"/uploads/{hash}")
     assert res.status_code == 200
+
+
+def test_edit_form_url_statuses(upload, client, admin_auth_header):
+    """The edit form lists urls one per line, with their status after a space"""
+    ul = upload(urls=[{"url": "https://example.com/a", "status": 200}, "https://example.com/b"])
+    res = client.get(f"/uploads/{ul.infohash}/edit", headers=admin_auth_header)
+    assert res.status_code == 200
+    text = re.search(r'<textarea[^>]*name="urls"[^>]*>(.*?)</textarea>', res.text, re.DOTALL).group(
+        1
+    )
+    lines = text.strip().splitlines()
+    assert lines == ["https://example.com/a 200", "https://example.com/b"]
 
 
 def test_no_show_unapproved(account, upload, client):
@@ -86,6 +100,29 @@ async def test_scroll_files(torrentfile, upload, page: Page, run_server: Uvicorn
     await expect(page.get_by_text("100.bin")).to_be_visible()
     # one of the hidden trigger elements is replaced, two more are added
     await expect(page.locator(".file-table tr")).to_have_count(1103)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.playwright
+async def test_scroll_urls(upload, page: Page, run_server: UvicornTestServer):
+    """
+    Scrolling the url list loads more urls.
+
+    Correctness of url list is tested in test_api/test_uploads,
+    this just tests the interactive loading behavior.
+    """
+    urls = [f"https://example.com/{i:03d}" for i in range(150)]
+    ul = upload(urls=urls)
+
+    await page.goto(f"http://127.0.0.1:8080/uploads/{ul.infohash}")
+    await expect(page.locator(".url-table tbody")).to_be_visible()
+    # 102: the header row, 100 urls, and the hidden trigger element
+    await expect(page.locator(".url-table tr")).to_have_count(102)
+    await page.get_by_text(urls[99]).scroll_into_view_if_needed()
+    await page.get_by_text(urls[100]).scroll_into_view_if_needed()
+    await expect(page.get_by_text(urls[100])).to_be_visible()
+    # the trigger element is replaced by 50 urls and a new trigger element
+    await expect(page.locator(".url-table tr")).to_have_count(152)
 
 
 @pytest.mark.asyncio(loop_scope="session")

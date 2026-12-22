@@ -1,12 +1,16 @@
+from __future__ import annotations
+
 import re
-from typing import Annotated, Any, ClassVar, Optional, Self, TypeVar
+from collections.abc import Sequence
+from math import ceil
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Generic, Optional, Self, TypeVar
 from typing import Literal as L
 from urllib.parse import quote_plus
 
 import sqlalchemy as sqla
 from fastapi import Query
 from fastapi_pagination import Page
-from fastapi_pagination.bases import RawParams
+from fastapi_pagination.bases import AbstractParams, RawParams
 from fastapi_pagination.customization import CustomizedPage, UseParams
 from fastapi_pagination.default import Params
 from pydantic import BaseModel, Field, GetCoreSchemaHandler, field_validator
@@ -14,10 +18,9 @@ from pydantic_core import CoreSchema, core_schema
 from sqlalchemy import Select
 from starlette.datastructures import QueryParams
 
-from sciop.helpers.type import unwrap
-from sciop.models.base import SQLModel
-from sciop.models.mixins.filter import FilterQueryModel
-from sciop.types import SortableStrEnum
+if TYPE_CHECKING:
+    from sciop.models.mixins.sort import SortMixin
+    from sciop.models.mixins.filter import FilterQueryModel
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -153,14 +156,14 @@ class SearchParams(Params):
         return cls(**params)
 
     def apply(
-        self, stmt: Select, model: type[SQLModel], filter: FilterQueryModel | None = None
+        self, stmt: Select, model: type[SortMixin], filter: FilterQueryModel | None = None
     ) -> Select:
         if filter is not None:
             stmt = filter.apply_filter(stmt)
         stmt = self.apply_sort(stmt, model)
         return stmt
 
-    def apply_sort(self, stmt: Select, model: type[SQLModel]) -> Select:
+    def apply_sort(self, stmt: Select, model: type[SortMixin]) -> Select:
         if not self.sort:
             return stmt
 
@@ -173,22 +176,19 @@ class SearchParams(Params):
                 desc = True
                 sort = sort.field
 
-            # get item if we have it
-            col = getattr(model, sort, None)
+            col = model.sort_column(sort)
             if col is None:
                 continue
 
-            try:
-                # try to get special types, but don't panic if we can't.
-                # that just means it's not a special type we know about!
-                annotation = unwrap(model.model_fields[sort].annotation)
+            # sort text case-insensitively, including expressions with an unknown type.
+            # Other types don't support collations.
+            col_type = getattr(col, "type", None)
+            if isinstance(col_type, sqla.types.TypeDecorator):
+                col_type = col_type.impl_instance
+            if isinstance(col_type, (sqla.String, sqla.types.NullType)):
+                col = col.collate("NOCASE")
 
-                if issubclass(annotation, SortableStrEnum):
-                    col = annotation.case_statement(col)
-            except (TypeError, KeyError):
-                pass
-
-            col = sqla.desc(col.collate("NOCASE")) if desc else sqla.asc(col.collate("NOCASE"))
+            col = sqla.desc(col) if desc else sqla.asc(col)
             sort_items.append(col)
 
         # clear prior sort and add new one
@@ -242,5 +242,33 @@ class RaggedSearchParams(RaggedPageParams, SearchParams):
     size: int | None = Query(None, ge=1, le=5000)
 
 
+class RaggedPage(Page[T], Generic[T]):
+    """
+    Page for :class:`.RaggedPageParams`, whose size depends on the page number
+    when ``size`` isn't given.
+    """
+
+    @classmethod
+    def create(
+        cls,
+        items: Sequence[T],
+        params: AbstractParams,
+        *,
+        total: int | None = None,
+        **kwargs: Any,
+    ) -> Self:
+        if not isinstance(params, RaggedPageParams) or params.size is not None:
+            return super().create(items, params, total=total, **kwargs)
+
+        size = params.first_size if params.page == 1 else params.other_size
+        pages = None
+        if total is not None:
+            if total <= params.first_size:
+                pages = 1 if total else 0
+            else:
+                pages = 1 + ceil((total - params.first_size) / params.other_size)
+        return cls(total=total, items=items, page=params.page, size=size, pages=pages, **kwargs)
+
+
 SearchPage = CustomizedPage[Page[T], UseParams(SearchParams)]
-RaggedSearchPage = CustomizedPage[Page[T], UseParams(RaggedSearchParams)]
+RaggedSearchPage = CustomizedPage[RaggedPage[T], UseParams(RaggedSearchParams)]

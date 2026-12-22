@@ -13,7 +13,6 @@ from sciop.models import (
     DatasetPart,
     DatasetPartCreate,
     DatasetPath,
-    DatasetURL,
     ExternalIdentifier,
     FileInTorrent,
     Report,
@@ -68,7 +67,6 @@ def create_dataset(
     **kwargs: Any,
 ) -> Dataset:
     is_approved = current_account is not None and current_account.has_scope("submit")
-    urls = [DatasetURL(url=url) for url in dataset_create.urls]
     external_identifiers = [
         ExternalIdentifier(type=e.type, identifier=e.identifier)
         for e in dataset_create.external_identifiers
@@ -85,7 +83,7 @@ def create_dataset(
     params = {
         "is_approved": is_approved,
         "account": current_account,
-        "urls": urls,
+        "urls": dataset_create.urls,
         "tags": tags,
         "external_identifiers": external_identifiers,
         "parts": parts,
@@ -310,7 +308,12 @@ def create_torrent(
     # These should already be validated and coerced by the `torrent_models.Torrent` class.
     # Don't sort here, since file order is meaningful in v1 torrents.
     file_rows = [
-        {"path": file.path, "size": file.size, "torrent_id": db_obj.torrent_file_id}
+        {
+            "path": file.path,
+            "size": file.size,
+            "torrent_id": db_obj.torrent_file_id,
+            "extension": file.path.split(".")[-1] if "." in file.path else "",
+        }
         for file in created_torrent.files
     ]
     session.exec(insert(FileInTorrent), params=file_rows)
@@ -333,6 +336,7 @@ def create_upload(
         "dataset": dataset,
         "infohash": created_upload.infohash,
         "is_approved": account.has_scope("upload"),
+        "urls": [url.model_dump() for url in created_upload.urls],
     }
     if created_upload.part_slugs:
         update["dataset_parts"] = get_dataset_parts(
